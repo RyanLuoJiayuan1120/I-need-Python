@@ -1,3 +1,5 @@
+[English](README.en.md)
+
 # I need Python！
 
 在 Minecraft **数据包**里写 Python 3 的模组。
