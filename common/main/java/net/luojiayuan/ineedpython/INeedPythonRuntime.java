@@ -1,59 +1,91 @@
 package net.luojiayuan.ineedpython;
 
-import net.luojiayuan.jython.mod.runtime.PythonHost;
-import net.luojiayuan.jython.mod.runtime.PythonRuntime;
+import java.nio.file.Path;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
+import net.luojiayuan.ineedpython.datapack.DatapackPythonLoader;
+import net.luojiayuan.ineedpython.runtime.EventData;
+import net.luojiayuan.ineedpython.runtime.EventNames;
+import net.minecraft.server.MinecraftServer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/**
- * Platform-neutral bootstrap for the datapack Python runtime.
- *
- * <p>M1 scope: prove that the extension mod can create a Python host from the
- * runtime API exposed by jython-mod. Datapack scanning, namespaces and the
- * script API follow in M2.</p>
- */
+/** Platform-neutral bootstrap and global state of the datapack Python runtime. */
 public final class INeedPythonRuntime {
 
     public static final String MOD_ID = "ineedpython";
     private static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
+    private static final AtomicInteger WORKER = new AtomicInteger();
 
-    private static PythonHost host;
+    private static ExecutorService asyncExecutor;
+    private static MinecraftServer server;
+    private static DatapackPythonLoader loader;
 
     private INeedPythonRuntime() {
     }
 
-    /** Starts the runtime once the logical server is available. */
-    public static synchronized void start(String platform) {
-        if (host != null) {
+    public static synchronized void start(MinecraftServer minecraftServer, Path gameDir) {
+        if (loader != null) {
             return;
         }
-        try {
-            host = PythonRuntime.createHost(MOD_ID, LOGGER);
-            Object result = host.eval("20 + 22");
-            LOGGER.info("[ineedpython] Python runtime ready on {} (20 + 22 = {})",
-                    platform, String.valueOf(result));
-        } catch (Throwable t) {
-            LOGGER.error("[ineedpython] Failed to start the Python runtime", t);
-            if (host != null) {
-                host.close();
-                host = null;
-            }
+        server = minecraftServer;
+        asyncExecutor = Executors.newFixedThreadPool(2, runnable -> {
+            Thread thread = new Thread(runnable, "ineedpython-worker-" + WORKER.incrementAndGet());
+            thread.setDaemon(true);
+            return thread;
+        });
+        loader = new DatapackPythonLoader(gameDir, () -> server, asyncExecutor);
+        loader.rebuild();
+        loader.dispatch(EventNames.SERVER_STARTED, EventData.simple(EventNames.SERVER_STARTED, "server"));
+        LOGGER.info("[ineedpython] datapack Python runtime started (gameDir={})", gameDir);
+    }
+
+    public static synchronized void stop() {
+        if (loader == null) {
+            return;
+        }
+        loader.dispatch(EventNames.SERVER_STOPPING, EventData.simple(EventNames.SERVER_STOPPING, "server"));
+        loader.close();
+        loader = null;
+        server = null;
+        if (asyncExecutor != null) {
+            asyncExecutor.shutdownNow();
+            asyncExecutor = null;
         }
     }
 
-    /** Closes the runtime when the logical server stops. */
-    public static synchronized void stop() {
-        if (host == null) {
-            return;
+    public static synchronized void tick() {
+        if (loader != null) {
+            loader.tick();
         }
-        try {
-            host.close();
-        } finally {
-            host = null;
+    }
+
+    public static synchronized void markDatapacksChanged() {
+        if (loader != null) {
+            loader.markDirty();
         }
+    }
+
+    public static void dispatch(String event, EventData data) {
+        DatapackPythonLoader current;
+        synchronized (INeedPythonRuntime.class) {
+            current = loader;
+        }
+        if (current != null) {
+            current.dispatch(event, data);
+        }
+    }
+
+    public static ExecutorService asyncExecutor() {
+        return asyncExecutor;
+    }
+
+    public static MinecraftServer server() {
+        return server;
     }
 
     public static synchronized boolean isRunning() {
-        return host != null;
+        return loader != null;
     }
 }
