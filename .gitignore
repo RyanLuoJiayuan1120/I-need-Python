@@ -7,3 +7,5 @@ run/
 .vscode/
 *.log
 run-smoke/
+logs/
+*.log.gz
