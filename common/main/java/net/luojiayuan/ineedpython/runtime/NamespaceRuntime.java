@@ -3,13 +3,15 @@ package net.luojiayuan.ineedpython.runtime;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
-import java.util.function.Supplier;
+import java.util.concurrent.atomic.AtomicInteger;
 import net.luojiayuan.ineedpython.INeedPythonRuntime;
 import net.luojiayuan.ineedpython.api.CommandsApi;
 import net.luojiayuan.ineedpython.api.FilesApi;
@@ -20,19 +22,14 @@ import net.luojiayuan.ineedpython.datapack.ScriptManifest;
 import net.luojiayuan.jython.mod.runtime.PythonHost;
 import net.luojiayuan.jython.mod.runtime.PythonHostOptions;
 import net.luojiayuan.jython.mod.runtime.PythonRuntime;
-import net.minecraft.server.MinecraftServer;
 import org.graalvm.polyglot.Value;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/**
- * One datapack namespace: its Python host, registered handlers, scheduler tasks
- * and failure state.
- */
+/** One datapack namespace: Python host, handlers, scheduler tasks and failure state. */
 public final class NamespaceRuntime implements AutoCloseable {
 
-    private static final int MAX_CONSECUTIVE_FAILURES = 5;
-    private static final long SLOW_CALLBACK_MILLIS = 250L;
+    private static final int MAX_RECENT_ERRORS = 5;
 
     private final String namespace;
     private final ScriptManifest manifest;
@@ -44,14 +41,20 @@ public final class NamespaceRuntime implements AutoCloseable {
     private final PythonContext ctx;
     private final Map<String, List<Handler>> handlers = new LinkedHashMap<>();
     private final List<ScheduledTask> scheduledTasks = new CopyOnWriteArrayList<>();
+    private final Deque<String> recentErrors = new ArrayDeque<>();
+    private final int maxConsecutiveFailures;
+    private final long callbackTimeoutMillis;
 
-    private int consecutiveFailures;
-    private boolean disabled;
+    private final AtomicInteger consecutiveFailures = new AtomicInteger();
+    private volatile boolean disabled;
     private long tickCounter;
     private boolean closed;
+    private int loadedScripts;
+    private int handlerTotal;
 
     private NamespaceRuntime(String namespace, ScriptManifest manifest, Path scriptDir, Path stateDir,
-                             ExecutorService asyncExecutor, Logger logger, PythonHost host) {
+                             ExecutorService asyncExecutor, Logger logger, PythonHost host,
+                             int maxConsecutiveFailures, long callbackTimeoutMillis) {
         this.namespace = namespace;
         this.manifest = manifest;
         this.scriptDir = scriptDir.toAbsolutePath().normalize();
@@ -59,6 +62,8 @@ public final class NamespaceRuntime implements AutoCloseable {
         this.asyncExecutor = asyncExecutor;
         this.logger = logger;
         this.host = host;
+        this.maxConsecutiveFailures = Math.max(1, maxConsecutiveFailures);
+        this.callbackTimeoutMillis = Math.max(1L, callbackTimeoutMillis);
         this.ctx = new PythonContext(namespace,
                 new CommandsApi(INeedPythonRuntime::server, logger),
                 new FilesApi(this.scriptDir, this.stateDir),
@@ -67,16 +72,16 @@ public final class NamespaceRuntime implements AutoCloseable {
     }
 
     public static NamespaceRuntime create(String namespace, ScriptManifest manifest, Path scriptDir,
-                                          Path stateDir, Supplier<MinecraftServer> serverSupplier,
-                                          Path gameDir, ExecutorService asyncExecutor,
-                                          String runtimeModuleSource) {
+                                          Path stateDir, ExecutorService asyncExecutor,
+                                          String runtimeModuleSource, int maxConsecutiveFailures,
+                                          int callbackTimeoutMillis) {
         Logger logger = LoggerFactory.getLogger("ineedpython/" + namespace);
         PythonHost host = PythonRuntime.createHost(PythonHostOptions.builder(namespace)
                 .logger(logger)
                 .addPath(scriptDir.toString())
                 .build());
         NamespaceRuntime runtime = new NamespaceRuntime(namespace, manifest, scriptDir, stateDir,
-                asyncExecutor, logger, host);
+                asyncExecutor, logger, host, maxConsecutiveFailures, callbackTimeoutMillis);
         runtime.load(runtimeModuleSource);
         return runtime;
     }
@@ -110,10 +115,13 @@ public final class NamespaceRuntime implements AutoCloseable {
                 logger.info("[{}] loaded script {}", namespace, relative);
             } catch (Throwable t) {
                 logger.error("[{}] failed to load script {}", namespace, relative, t);
+                recordError("load " + relative + ": " + t);
             }
         }
+        this.loadedScripts = loaded;
         rebuildHandlers();
-        logger.info("[{}] ready: {} script(s), {} handler(s)", namespace, loaded, countHandlers());
+        this.handlerTotal = countHandlers();
+        logger.info("[{}] ready: {} script(s), {} handler(s)", namespace, loaded, handlerTotal);
         dispatch(EventNames.LOAD, EventData.simple(EventNames.LOAD, namespace));
     }
 
@@ -136,8 +144,7 @@ public final class NamespaceRuntime implements AutoCloseable {
             try {
                 list = (Value) host.eval("__import__('ineedpython').get_handlers(\"" + event + "\")");
             } catch (Throwable t) {
-                logger.warn("[{}] could not read handlers for event '{}': {}",
-                        namespace, event, t.toString());
+                recordError("handlers " + event + ": " + t);
                 continue;
             }
             if (list == null || !list.hasArrayElements()) {
@@ -210,21 +217,32 @@ public final class NamespaceRuntime implements AutoCloseable {
         long start = System.nanoTime();
         try {
             action.run();
-            consecutiveFailures = 0;
+            consecutiveFailures.set(0);
         } catch (Throwable t) {
-            consecutiveFailures++;
+            int failures = consecutiveFailures.incrementAndGet();
+            String message = label + ": " + t;
+            recordError(message);
             logger.error("[{}] callback '{}' failed ({}/{}): {}", namespace, label,
-                    consecutiveFailures, MAX_CONSECUTIVE_FAILURES, t.toString());
-            if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
+                    failures, maxConsecutiveFailures, t.toString());
+            if (failures >= maxConsecutiveFailures) {
                 disabled = true;
                 logger.error("[{}] circuit breaker tripped after {} consecutive failures; "
-                        + "namespace disabled until /reload", namespace, consecutiveFailures);
+                        + "namespace disabled until /ineedpython enable or reload", namespace, failures);
             }
         } finally {
             long millis = (System.nanoTime() - start) / 1_000_000L;
-            if (millis > SLOW_CALLBACK_MILLIS) {
+            if (millis > callbackTimeoutMillis) {
                 logger.warn("[{}] callback '{}' took {}ms (> {}ms)", namespace, label, millis,
-                        SLOW_CALLBACK_MILLIS);
+                        callbackTimeoutMillis);
+            }
+        }
+    }
+
+    private void recordError(String message) {
+        synchronized (recentErrors) {
+            recentErrors.addLast(message);
+            while (recentErrors.size() > MAX_RECENT_ERRORS) {
+                recentErrors.removeFirst();
             }
         }
     }
@@ -249,6 +267,7 @@ public final class NamespaceRuntime implements AutoCloseable {
             try {
                 task.run();
             } catch (Throwable t) {
+                recordError("async: " + t);
                 logger.error("[{}] async task failed: {}", namespace, t.toString());
             }
         });
@@ -260,6 +279,17 @@ public final class NamespaceRuntime implements AutoCloseable {
 
     public boolean isDisabled() {
         return disabled;
+    }
+
+    public String statusLine() {
+        return String.format("[%s] scripts=%d handlers=%d failures=%d disabled=%s",
+                namespace, loadedScripts, handlerTotal, consecutiveFailures.get(), disabled);
+    }
+
+    public List<String> errors() {
+        synchronized (recentErrors) {
+            return List.copyOf(recentErrors);
+        }
     }
 
     @Override

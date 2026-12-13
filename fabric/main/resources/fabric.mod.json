@@ -11,7 +11,8 @@
   "license": "MIT",
   "environment": "*",
   "entrypoints": {
-    "main": ["net.luojiayuan.ineedpython.fabric.INeedPythonFabric"]
+    "main": ["net.luojiayuan.ineedpython.fabric.INeedPythonFabric"],
+    "client": ["net.luojiayuan.ineedpython.fabric.client.INeedPythonFabricClient"]
   },
   "depends": {
     "fabricloader": ">=0.18.4",

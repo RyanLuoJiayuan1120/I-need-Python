@@ -12,13 +12,14 @@ base {
 repositories {
 	mavenLocal()
 	mavenCentral()
+	maven { url = 'https://maven.shedaniel.me/' }
 	maven { url = 'https://maven.fabricmc.net/' }
 	maven { url = 'https://maven.neoforged.net/releases/' }
 }
 
 sourceSets {
 	main {
-		java.srcDirs = ['common/main/java', 'fabric/main/java']
+		java.srcDirs = ['common/main/java', 'fabric/main/java', 'fabric/client/java']
 		resources.srcDirs = ['common/main/resources', 'fabric/main/resources']
 	}
 	// NeoForge skeleton: shared common code + NeoForge entrypoint.
@@ -40,6 +41,10 @@ loom {
 dependencies {
 	minecraft "com.mojang:minecraft:${project.minecraft_version}"
 	mappings loom.officialMojangMappings()
+
+	// Cloth Config: server config persistence + client GUI (also a jython-mod dependency).
+	modCompileOnly "me.shedaniel.cloth:cloth-config-fabric:21.11.153"
+	neoforgeCompileOnly "me.shedaniel.cloth:cloth-config-neoforge:21.11.152"
 	modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
 	modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
 

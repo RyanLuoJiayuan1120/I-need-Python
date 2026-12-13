@@ -1,9 +1,12 @@
 package net.luojiayuan.ineedpython;
 
 import java.nio.file.Path;
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
+import net.luojiayuan.ineedpython.config.ConfigSupport;
+import net.luojiayuan.ineedpython.config.INeedPythonConfig;
 import net.luojiayuan.ineedpython.datapack.DatapackPythonLoader;
 import net.luojiayuan.ineedpython.runtime.EventData;
 import net.luojiayuan.ineedpython.runtime.EventNames;
@@ -21,6 +24,7 @@ public final class INeedPythonRuntime {
     private static ExecutorService asyncExecutor;
     private static MinecraftServer server;
     private static DatapackPythonLoader loader;
+    private static INeedPythonConfig config;
 
     private INeedPythonRuntime() {
     }
@@ -30,15 +34,20 @@ public final class INeedPythonRuntime {
             return;
         }
         server = minecraftServer;
+        config = ConfigSupport.load(gameDir);
         asyncExecutor = Executors.newFixedThreadPool(2, runnable -> {
             Thread thread = new Thread(runnable, "ineedpython-worker-" + WORKER.incrementAndGet());
             thread.setDaemon(true);
             return thread;
         });
-        loader = new DatapackPythonLoader(gameDir, () -> server, asyncExecutor);
-        loader.rebuild();
-        loader.dispatch(EventNames.SERVER_STARTED, EventData.simple(EventNames.SERVER_STARTED, "server"));
-        LOGGER.info("[ineedpython] datapack Python runtime started (gameDir={})", gameDir);
+        loader = new DatapackPythonLoader(gameDir, () -> server, asyncExecutor, config);
+        if (config.enabled) {
+            loader.rebuild();
+            loader.dispatch(EventNames.SERVER_STARTED, EventData.simple(EventNames.SERVER_STARTED, "server"));
+            LOGGER.info("[ineedpython] datapack Python runtime started (gameDir={})", gameDir);
+        } else {
+            LOGGER.info("[ineedpython] datapack Python is disabled in config; not loading scripts");
+        }
     }
 
     public static synchronized void stop() {
@@ -75,6 +84,43 @@ public final class INeedPythonRuntime {
         if (current != null) {
             current.dispatch(event, data);
         }
+    }
+
+    public static synchronized List<String> describeNamespaces() {
+        if (loader == null) {
+            return List.of("The datapack Python runtime is not running.");
+        }
+        return loader.describeNamespaces();
+    }
+
+    public static synchronized String describeNamespace(String namespace) {
+        if (loader == null) {
+            return "The datapack Python runtime is not running.";
+        }
+        return loader.describeNamespace(namespace);
+    }
+
+    public static synchronized List<String> errors(String namespace) {
+        if (loader == null) {
+            return List.of("The datapack Python runtime is not running.");
+        }
+        return loader.errors(namespace);
+    }
+
+    public static synchronized void setNamespaceEnabled(String namespace, boolean enabled) {
+        if (loader != null) {
+            loader.setEnabled(namespace, enabled);
+        }
+    }
+
+    public static synchronized void reloadNow() {
+        if (loader != null) {
+            loader.reloadNow();
+        }
+    }
+
+    public static synchronized INeedPythonConfig config() {
+        return config;
     }
 
     public static ExecutorService asyncExecutor() {

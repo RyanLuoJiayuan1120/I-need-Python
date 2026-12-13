@@ -13,6 +13,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.function.Supplier;
+import net.luojiayuan.ineedpython.config.ConfigSupport;
+import net.luojiayuan.ineedpython.config.INeedPythonConfig;
 import net.luojiayuan.ineedpython.runtime.EventData;
 import net.luojiayuan.ineedpython.runtime.EventNames;
 import net.luojiayuan.ineedpython.runtime.NamespaceRuntime;
@@ -32,6 +34,7 @@ public final class DatapackPythonLoader implements AutoCloseable {
     private final Path gameDir;
     private final Supplier<MinecraftServer> serverSupplier;
     private final ExecutorService asyncExecutor;
+    private final INeedPythonConfig config;
     private final Map<String, NamespaceRuntime> namespaces = new LinkedHashMap<>();
 
     private volatile boolean dirty;
@@ -39,10 +42,11 @@ public final class DatapackPythonLoader implements AutoCloseable {
     private String runtimeModuleSource;
 
     public DatapackPythonLoader(Path gameDir, Supplier<MinecraftServer> serverSupplier,
-                                ExecutorService asyncExecutor) {
+                                ExecutorService asyncExecutor, INeedPythonConfig config) {
         this.gameDir = gameDir.toAbsolutePath().normalize();
         this.serverSupplier = serverSupplier;
         this.asyncExecutor = asyncExecutor;
+        this.config = config;
     }
 
     public void markDirty() {
@@ -82,6 +86,10 @@ public final class DatapackPythonLoader implements AutoCloseable {
             return;
         }
         closeNamespaces();
+        if (!config.enabled) {
+            LOGGER.info("[ineedpython] datapack Python is disabled in the config");
+            return;
+        }
         ResourceManager manager = server.getResourceManager();
         Map<Identifier, Resource> manifests = manager.listResources("python",
                 id -> id.getPath().equals("python/scripts.json"));
@@ -93,6 +101,10 @@ public final class DatapackPythonLoader implements AutoCloseable {
         ordered.sort(Comparator.comparing(Identifier::toString));
         for (Identifier manifestId : ordered) {
             String namespace = manifestId.getNamespace();
+            if (config.disabledNamespaces != null && config.disabledNamespaces.contains(namespace)) {
+                LOGGER.info("[ineedpython] namespace '{}' is disabled in the config; skipping", namespace);
+                continue;
+            }
             try {
                 loadNamespace(manager, namespace);
             } catch (Throwable t) {
@@ -103,7 +115,7 @@ public final class DatapackPythonLoader implements AutoCloseable {
     }
 
     private void loadNamespace(ResourceManager manager, String namespace) throws IOException {
-        Path root = gameDir.resolve("jython-datapack").resolve(namespace);
+        Path root = dataRoot().resolve(namespace);
         Path scriptDir = root.resolve("script");
         Path stateDir = root.resolve("state");
         deleteRecursively(scriptDir);
@@ -142,8 +154,16 @@ public final class DatapackPythonLoader implements AutoCloseable {
                         : "{}");
 
         NamespaceRuntime runtime = NamespaceRuntime.create(namespace, manifest, scriptDir, stateDir,
-                serverSupplier, gameDir, asyncExecutor, runtimeModuleSource());
+                asyncExecutor, runtimeModuleSource(),
+                config.maxConsecutiveFailures, config.callbackTimeoutMs);
         namespaces.put(namespace, runtime);
+    }
+
+    private Path dataRoot() {
+        String configured = config.dataRoot == null || config.dataRoot.isBlank()
+                ? "{gamedir}/jython-datapack" : config.dataRoot;
+        return gameDir.resolve(configured.replace("{gamedir}", gameDir.toString()))
+                .toAbsolutePath().normalize();
     }
 
     private String runtimeModuleSource() {
@@ -156,6 +176,48 @@ public final class DatapackPythonLoader implements AutoCloseable {
             }
         }
         return runtimeModuleSource;
+    }
+
+    public synchronized List<String> describeNamespaces() {
+        if (namespaces.isEmpty()) {
+            return List.of("No datapack Python namespaces are loaded.");
+        }
+        List<String> lines = new ArrayList<>();
+        for (NamespaceRuntime runtime : namespaces.values()) {
+            lines.add(runtime.statusLine());
+        }
+        return lines;
+    }
+
+    public synchronized String describeNamespace(String namespace) {
+        NamespaceRuntime runtime = namespaces.get(namespace);
+        return runtime == null ? "Namespace '" + namespace + "' is not loaded." : runtime.statusLine();
+    }
+
+    public synchronized List<String> errors(String namespace) {
+        NamespaceRuntime runtime = namespaces.get(namespace);
+        if (runtime == null) {
+            return List.of("Namespace '" + namespace + "' is not loaded.");
+        }
+        List<String> errors = runtime.errors();
+        return errors.isEmpty() ? List.of("No recent errors for namespace '" + namespace + "'.") : errors;
+    }
+
+    public synchronized void setEnabled(String namespace, boolean enabled) {
+        ConfigSupport.setNamespaceDisabled(namespace, !enabled);
+        NamespaceRuntime runtime = namespaces.remove(namespace);
+        if (!enabled && runtime != null) {
+            runtime.close();
+            LOGGER.info("[ineedpython] namespace '{}' disabled at runtime", namespace);
+        } else {
+            markDirty();
+            LOGGER.info("[ineedpython] namespace '{}' will be {} after the next reload",
+                    namespace, enabled ? "enabled" : "disabled");
+        }
+    }
+
+    public synchronized void reloadNow() {
+        rebuild();
     }
 
     private void closeNamespaces() {

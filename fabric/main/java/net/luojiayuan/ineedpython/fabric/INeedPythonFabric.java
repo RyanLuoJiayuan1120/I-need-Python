@@ -3,6 +3,7 @@ package net.luojiayuan.ineedpython.fabric;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.entity.event.v1.ServerEntityWorldChangeEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
@@ -26,6 +27,8 @@ public final class INeedPythonFabric implements ModInitializer {
 
     @Override
     public void onInitialize() {
+        CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
+                dispatcher.register(net.luojiayuan.ineedpython.command.AdminCommand.build()));
         ServerLifecycleEvents.SERVER_STARTED.register(server ->
                 INeedPythonRuntime.start(server, FabricLoader.getInstance().getGameDir()));
         ServerLifecycleEvents.SERVER_STOPPING.register(server ->
