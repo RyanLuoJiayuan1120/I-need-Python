@@ -1,0 +1,33 @@
+modLoader = "javafml"
+loaderVersion = "[3,)"
+license = "MIT"
+
+[[mods]]
+modId = "ineedpython"
+version = "${version}"
+displayName = "I need Python！"
+description = "Write Python 3 inside Minecraft datapacks."
+authors = "RyanLuo2011"
+displayTest = "MATCH_VERSION"
+features = { java_version = "[21,)" }
+
+[[dependencies.ineedpython]]
+modId = "neoforge"
+type = "required"
+versionRange = "[21.11,)"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.ineedpython]]
+modId = "minecraft"
+type = "required"
+versionRange = "[1.21.11,1.22)"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.ineedpython]]
+modId = "jythonmod"
+type = "required"
+versionRange = "*"
+ordering = "NONE"
+side = "BOTH"

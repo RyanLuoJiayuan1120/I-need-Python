@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "ineedpython",
+  "version": "${version}",
+  "name": "I need Python！",
+  "description": "Write Python 3 inside Minecraft datapacks.",
+  "authors": ["RyanLuo2011"],
+  "contact": {
+    "sources": "https://github.com/RyanLuoJiayuan1120/ineedpython"
+  },
+  "license": "MIT",
+  "environment": "*",
+  "entrypoints": {
+    "main": ["net.luojiayuan.ineedpython.fabric.INeedPythonFabric"]
+  },
+  "depends": {
+    "fabricloader": ">=0.18.4",
+    "minecraft": "~1.21.11",
+    "java": ">=21",
+    "fabric-api": "*",
+    "jython-mod": "*"
+  }
+}
