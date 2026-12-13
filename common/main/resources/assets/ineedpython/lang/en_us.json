@@ -1,0 +1,17 @@
+{
+  "text.autoconfig.ineedpython.title": "I need Python! Configuration",
+  "text.autoconfig.ineedpython.option.enabled": "Enabled",
+  "text.autoconfig.ineedpython.option.enabled.@Tooltip": "Enable or disable datapack Python entirely.",
+  "text.autoconfig.ineedpython.option.commandPermissionLevel": "Command permission level",
+  "text.autoconfig.ineedpython.option.commandPermissionLevel.@Tooltip": "Permission level required for /ineedpython commands.",
+  "text.autoconfig.ineedpython.option.maxConsecutiveFailures": "Max consecutive failures",
+  "text.autoconfig.ineedpython.option.maxConsecutiveFailures.@Tooltip": "Failures before a namespace is disabled by the circuit breaker.",
+  "text.autoconfig.ineedpython.option.callbackTimeoutMs": "Callback timeout (ms)",
+  "text.autoconfig.ineedpython.option.callbackTimeoutMs.@Tooltip": "Log a warning when one callback takes longer than this.",
+  "text.autoconfig.ineedpython.option.disabledNamespaces": "Disabled namespaces",
+  "text.autoconfig.ineedpython.option.disabledNamespaces.@Tooltip": "Namespaces skipped when datapacks load.",
+  "text.autoconfig.ineedpython.option.dataRoot": "Data root",
+  "text.autoconfig.ineedpython.option.dataRoot.@Tooltip": "Directory for materialized scripts and state (supports {gamedir}).",
+  "text.autoconfig.ineedpython.option.debug": "Debug logging",
+  "key.ineedpython.open_config": "Open I need Python! config"
+}

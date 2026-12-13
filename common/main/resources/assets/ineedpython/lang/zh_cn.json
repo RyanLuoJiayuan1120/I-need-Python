@@ -1,0 +1,17 @@
+{
+  "text.autoconfig.ineedpython.title": "I need Python！配置",
+  "text.autoconfig.ineedpython.option.enabled": "启用",
+  "text.autoconfig.ineedpython.option.enabled.@Tooltip": "是否启用数据包 Python。",
+  "text.autoconfig.ineedpython.option.commandPermissionLevel": "命令权限等级",
+  "text.autoconfig.ineedpython.option.commandPermissionLevel.@Tooltip": "/ineedpython 命令所需的权限等级。",
+  "text.autoconfig.ineedpython.option.maxConsecutiveFailures": "最大连续失败次数",
+  "text.autoconfig.ineedpython.option.maxConsecutiveFailures.@Tooltip": "熔断前允许的连续失败次数。",
+  "text.autoconfig.ineedpython.option.callbackTimeoutMs": "回调超时（毫秒）",
+  "text.autoconfig.ineedpython.option.callbackTimeoutMs.@Tooltip": "单个回调超过该时长时记录警告。",
+  "text.autoconfig.ineedpython.option.disabledNamespaces": "禁用的命名空间",
+  "text.autoconfig.ineedpython.option.disabledNamespaces.@Tooltip": "加载数据包时跳过的命名空间。",
+  "text.autoconfig.ineedpython.option.dataRoot": "数据目录",
+  "text.autoconfig.ineedpython.option.dataRoot.@Tooltip": "脚本物化与状态目录（支持 {gamedir}）。",
+  "text.autoconfig.ineedpython.option.debug": "调试日志",
+  "key.ineedpython.open_config": "打开 I need Python！配置"
+}
