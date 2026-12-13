@@ -6,6 +6,6 @@ run/
 *.iml
 .vscode/
 *.log
-run-smoke/
+run-smoke*/
 logs/
 *.log.gz
