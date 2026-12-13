@@ -9,7 +9,10 @@ import net.luojiayuan.ineedpython.config.ConfigSupport;
 import net.luojiayuan.ineedpython.config.INeedPythonConfig;
 import net.luojiayuan.ineedpython.datapack.DatapackPythonLoader;
 import net.luojiayuan.ineedpython.runtime.EventData;
+import java.util.Set;
 import net.luojiayuan.ineedpython.runtime.EventNames;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.MinecraftServer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -110,6 +113,27 @@ public final class INeedPythonRuntime {
     public static synchronized void setNamespaceEnabled(String namespace, boolean enabled) {
         if (loader != null) {
             loader.setEnabled(namespace, enabled);
+        }
+    }
+
+    public static synchronized Set<String> commandNames() {
+        return loader == null ? Set.of() : loader.commandNames();
+    }
+
+    public static synchronized boolean runCommand(String name, String rawArgs) {
+        return loader != null && loader.runCommand(name, rawArgs);
+    }
+
+    public static synchronized boolean allowedToRun(String name, CommandSourceStack source) {
+        int permission = loader == null ? 0 : loader.commandPermission(name);
+        if (permission <= 0) {
+            return true;
+        }
+        try {
+            return source.getEntity() instanceof ServerPlayer player
+                    && source.getServer().getPlayerList().isOp(player.nameAndId());
+        } catch (Throwable t) {
+            return false;
         }
     }
 

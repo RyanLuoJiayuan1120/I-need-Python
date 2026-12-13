@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.function.Supplier;
+import net.luojiayuan.ineedpython.command.CommandRegistrar;
 import net.luojiayuan.ineedpython.config.ConfigSupport;
 import net.luojiayuan.ineedpython.config.INeedPythonConfig;
 import net.luojiayuan.ineedpython.runtime.EventData;
@@ -112,6 +113,7 @@ public final class DatapackPythonLoader implements AutoCloseable {
             }
         }
         LOGGER.info("[ineedpython] loaded {} datapack Python namespace(s)", namespaces.size());
+        CommandRegistrar.ensureRegistered();
     }
 
     private void loadNamespace(ResourceManager manager, String namespace) throws IOException {
@@ -218,6 +220,32 @@ public final class DatapackPythonLoader implements AutoCloseable {
 
     public synchronized void reloadNow() {
         rebuild();
+    }
+
+    public synchronized java.util.Set<String> commandNames() {
+        java.util.Set<String> names = new java.util.LinkedHashSet<>();
+        for (NamespaceRuntime runtime : namespaces.values()) {
+            names.addAll(runtime.commandNames());
+        }
+        return java.util.Set.copyOf(names);
+    }
+
+    public synchronized int commandPermission(String name) {
+        for (NamespaceRuntime runtime : namespaces.values()) {
+            if (runtime.hasCommand(name)) {
+                return runtime.commandPermission(name);
+            }
+        }
+        return 0;
+    }
+
+    public synchronized boolean runCommand(String name, String rawArgs) {
+        for (NamespaceRuntime runtime : namespaces.values()) {
+            if (runtime.hasCommand(name)) {
+                return runtime.invokeCommand(name, rawArgs);
+            }
+        }
+        return false;
     }
 
     private void closeNamespaces() {

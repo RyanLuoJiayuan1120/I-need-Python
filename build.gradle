@@ -10,6 +10,7 @@ base {
 }
 
 repositories {
+	flatDir { dirs 'libs' }
 	mavenLocal()
 	mavenCentral()
 	maven { url = 'https://maven.shedaniel.me/' }

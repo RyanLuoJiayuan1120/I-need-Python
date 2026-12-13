@@ -40,6 +40,7 @@ public final class NamespaceRuntime implements AutoCloseable {
     private final PythonHost host;
     private final PythonContext ctx;
     private final Map<String, List<Handler>> handlers = new LinkedHashMap<>();
+    private final Map<String, CommandHandler> commands = new LinkedHashMap<>();
     private final List<ScheduledTask> scheduledTasks = new CopyOnWriteArrayList<>();
     private final Deque<String> recentErrors = new ArrayDeque<>();
     private final int maxConsecutiveFailures;
@@ -51,6 +52,9 @@ public final class NamespaceRuntime implements AutoCloseable {
     private boolean closed;
     private int loadedScripts;
     private int handlerTotal;
+
+    private record CommandHandler(Object callable, int permission) {
+    }
 
     private NamespaceRuntime(String namespace, ScriptManifest manifest, Path scriptDir, Path stateDir,
                              ExecutorService asyncExecutor, Logger logger, PythonHost host,
@@ -120,6 +124,7 @@ public final class NamespaceRuntime implements AutoCloseable {
         }
         this.loadedScripts = loaded;
         rebuildHandlers();
+        rebuildCommands();
         this.handlerTotal = countHandlers();
         logger.info("[{}] ready: {} script(s), {} handler(s)", namespace, loaded, handlerTotal);
         dispatch(EventNames.LOAD, EventData.simple(EventNames.LOAD, namespace));
@@ -161,6 +166,66 @@ public final class NamespaceRuntime implements AutoCloseable {
                 handlers.computeIfAbsent(event, key -> new ArrayList<>())
                         .add(new Handler(callable, every));
             }
+        }
+    }
+
+    private void rebuildCommands() {
+        commands.clear();
+        Value list;
+        try {
+            list = (Value) host.eval("__import__('ineedpython').get_commands()");
+        } catch (Throwable t) {
+            recordError("commands: " + t);
+            return;
+        }
+        if (list == null || !list.hasArrayElements()) {
+            return;
+        }
+        long size = list.getArraySize();
+        for (long i = 0; i < size; i++) {
+            Value entry = list.getArrayElement(i);
+            if (entry == null || !entry.hasArrayElements() || entry.getArraySize() < 3) {
+                continue;
+            }
+            String name = entry.getArrayElement(0).asString();
+            int permission = entry.getArrayElement(1).asInt();
+            Object callable = entry.getArrayElement(2);
+            if (name == null || !name.matches("[a-z0-9_-]{1,32}") || name.equals("ineedpython")) {
+                logger.warn("[{}] ignored invalid command name '{}'", namespace, name);
+                continue;
+            }
+            commands.put(name, new CommandHandler(callable, permission));
+        }
+    }
+
+    public java.util.Set<String> commandNames() {
+        return java.util.Set.copyOf(commands.keySet());
+    }
+
+    public boolean hasCommand(String name) {
+        return commands.containsKey(name);
+    }
+
+    public int commandPermission(String name) {
+        CommandHandler handler = commands.get(name);
+        return handler == null ? 0 : handler.permission();
+    }
+
+    public boolean invokeCommand(String name, String rawArgs) {
+        CommandHandler handler = commands.get(name);
+        if (handler == null || closed || disabled) {
+            return false;
+        }
+        java.util.List<String> args = rawArgs == null || rawArgs.isBlank()
+                ? java.util.List.of()
+                : java.util.List.of(rawArgs.trim().split("\\s+"));
+        try {
+            host.invoke(handler.callable(), ctx, args);
+            return true;
+        } catch (Throwable t) {
+            recordError("command " + name + ": " + t);
+            logger.error("[{}] command /{} failed: {}", namespace, name, t.toString());
+            return true;
         }
     }
 
@@ -301,6 +366,7 @@ public final class NamespaceRuntime implements AutoCloseable {
         closed = true;
         scheduledTasks.clear();
         handlers.clear();
+        commands.clear();
         try {
             host.close();
         } catch (Throwable t) {

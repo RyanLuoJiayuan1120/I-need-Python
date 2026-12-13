@@ -8,9 +8,11 @@ __all__ = [
     "on_player_join", "on_player_leave", "on_player_chat", "on_player_death",
     "on_player_respawn", "on_player_change_dimension",
     "on_block_break", "on_block_place", "on_entity_death", "on_advancement_grant",
+    "command",
 ]
 
 _handlers = {}
+_commands = []
 
 
 def _register(event, fn, every=0):
@@ -23,6 +25,24 @@ def _register(event, fn, every=0):
 def get_handlers(event):
     """Called by the Java runtime after all scripts of a namespace are loaded."""
     return list(_handlers.get(event, ()))
+
+
+def command(name, permission=0):
+    """Registers a custom server command: @command("hello") -> /hello [args...]."""
+    def decorator(fn):
+        if not callable(fn):
+            raise TypeError("@command expects a callable, got %r" % (fn,))
+        command_name = str(name).strip().lower()
+        if not command_name:
+            raise ValueError("command name must not be blank")
+        _commands.append((command_name, int(permission), fn))
+        return fn
+    return decorator
+
+
+def get_commands():
+    """Called by the Java runtime to publish custom commands."""
+    return list(_commands)
 
 
 def _simple(event):

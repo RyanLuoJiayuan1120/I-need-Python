@@ -10,6 +10,7 @@
   },
   "license": "MIT",
   "environment": "*",
+  "mixins": ["ineedpython.mixins.json"],
   "entrypoints": {
     "main": ["net.luojiayuan.ineedpython.fabric.INeedPythonFabric"],
     "client": ["net.luojiayuan.ineedpython.fabric.client.INeedPythonFabricClient"]
