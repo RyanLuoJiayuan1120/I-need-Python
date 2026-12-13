@@ -1,5 +1,6 @@
 package net.luojiayuan.ineedpython.runtime;
 
+import java.util.List;
 import java.util.Set;
 
 /** Canonical event names shared by the Java runtime and the Python decorators. */
@@ -26,6 +27,12 @@ public final class EventNames {
     public static final String ENTITY_DEATH = "entity_death";
     public static final String ADVANCEMENT_GRANT = "advancement_grant";
 
+    public static final List<String> ALL = List.of(
+            LOAD, UNLOAD, RELOAD, SERVER_STARTING, SERVER_STARTED, SERVER_STOPPING,
+            SERVER_STOPPED, WORLD_LOAD, WORLD_UNLOAD, TICK, PLAYER_JOIN, PLAYER_LEAVE,
+            PLAYER_CHAT, PLAYER_DEATH, PLAYER_RESPAWN, PLAYER_CHANGE_DIMENSION,
+            BLOCK_BREAK, BLOCK_PLACE, ENTITY_DEATH, ADVANCEMENT_GRANT);
+
     private static final Set<String> KNOWN = Set.of(
             LOAD, UNLOAD, RELOAD, SERVER_STARTING, SERVER_STARTED, SERVER_STOPPING,
             SERVER_STOPPED, WORLD_LOAD, WORLD_UNLOAD, TICK, PLAYER_JOIN, PLAYER_LEAVE,
@@ -37,5 +44,13 @@ public final class EventNames {
 
     public static boolean isKnown(String event) {
         return KNOWN.contains(event);
+    }
+
+    /** Lifecycle callbacks receive only {@code ctx}; game events receive {@code (ctx, event)}. */
+    public static boolean isLifecycle(String event) {
+        return LOAD.equals(event) || UNLOAD.equals(event) || RELOAD.equals(event)
+                || SERVER_STARTING.equals(event) || SERVER_STARTED.equals(event)
+                || SERVER_STOPPING.equals(event) || SERVER_STOPPED.equals(event)
+                || WORLD_LOAD.equals(event) || WORLD_UNLOAD.equals(event);
     }
 }

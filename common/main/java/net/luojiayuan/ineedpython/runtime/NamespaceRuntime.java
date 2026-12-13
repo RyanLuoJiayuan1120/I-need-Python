@@ -1,6 +1,5 @@
 package net.luojiayuan.ineedpython.runtime;
 
-import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -11,6 +10,7 @@ import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.function.Supplier;
+import net.luojiayuan.ineedpython.INeedPythonRuntime;
 import net.luojiayuan.ineedpython.api.CommandsApi;
 import net.luojiayuan.ineedpython.api.FilesApi;
 import net.luojiayuan.ineedpython.api.PythonContext;
@@ -21,6 +21,7 @@ import net.luojiayuan.jython.mod.runtime.PythonHost;
 import net.luojiayuan.jython.mod.runtime.PythonHostOptions;
 import net.luojiayuan.jython.mod.runtime.PythonRuntime;
 import net.minecraft.server.MinecraftServer;
+import org.graalvm.polyglot.Value;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -37,11 +38,9 @@ public final class NamespaceRuntime implements AutoCloseable {
     private final ScriptManifest manifest;
     private final Path scriptDir;
     private final Path stateDir;
-    private final Supplier<MinecraftServer> serverSupplier;
     private final ExecutorService asyncExecutor;
     private final Logger logger;
     private final PythonHost host;
-    private final HandlerRegistry registry;
     private final PythonContext ctx;
     private final Map<String, List<Handler>> handlers = new LinkedHashMap<>();
     private final List<ScheduledTask> scheduledTasks = new CopyOnWriteArrayList<>();
@@ -52,19 +51,16 @@ public final class NamespaceRuntime implements AutoCloseable {
     private boolean closed;
 
     private NamespaceRuntime(String namespace, ScriptManifest manifest, Path scriptDir, Path stateDir,
-                             Supplier<MinecraftServer> serverSupplier, ExecutorService asyncExecutor,
-                             Logger logger, PythonHost host, HandlerRegistry registry) {
+                             ExecutorService asyncExecutor, Logger logger, PythonHost host) {
         this.namespace = namespace;
         this.manifest = manifest;
         this.scriptDir = scriptDir.toAbsolutePath().normalize();
         this.stateDir = stateDir.toAbsolutePath().normalize();
-        this.serverSupplier = serverSupplier;
         this.asyncExecutor = asyncExecutor;
         this.logger = logger;
         this.host = host;
-        this.registry = registry;
         this.ctx = new PythonContext(namespace,
-                new CommandsApi(serverSupplier, logger),
+                new CommandsApi(INeedPythonRuntime::server, logger),
                 new FilesApi(this.scriptDir, this.stateDir),
                 new SchedulerApi(this),
                 new PythonLogger(logger));
@@ -75,15 +71,12 @@ public final class NamespaceRuntime implements AutoCloseable {
                                           Path gameDir, ExecutorService asyncExecutor,
                                           String runtimeModuleSource) {
         Logger logger = LoggerFactory.getLogger("ineedpython/" + namespace);
-        HandlerRegistry registry = new HandlerRegistry();
         PythonHost host = PythonRuntime.createHost(PythonHostOptions.builder(namespace)
                 .logger(logger)
                 .addPath(scriptDir.toString())
-                .putGlobal("__INEEDPYTHON_REGISTRY__", registry)
-                .putGlobal("__INEEDPYTHON_NAMESPACE__", namespace)
                 .build());
         NamespaceRuntime runtime = new NamespaceRuntime(namespace, manifest, scriptDir, stateDir,
-                serverSupplier, asyncExecutor, logger, host, registry);
+                asyncExecutor, logger, host);
         runtime.load(runtimeModuleSource);
         return runtime;
     }
@@ -138,9 +131,29 @@ public final class NamespaceRuntime implements AutoCloseable {
 
     private void rebuildHandlers() {
         handlers.clear();
-        for (HandlerRegistry.Registration registration : registry.registrations()) {
-            handlers.computeIfAbsent(registration.event(), key -> new ArrayList<>())
-                    .add(new Handler(registration.callable(), registration.every()));
+        for (String event : EventNames.ALL) {
+            Value list;
+            try {
+                list = (Value) host.eval("__import__('ineedpython').get_handlers(\"" + event + "\")");
+            } catch (Throwable t) {
+                logger.warn("[{}] could not read handlers for event '{}': {}",
+                        namespace, event, t.toString());
+                continue;
+            }
+            if (list == null || !list.hasArrayElements()) {
+                continue;
+            }
+            long size = list.getArraySize();
+            for (long i = 0; i < size; i++) {
+                Value entry = list.getArrayElement(i);
+                if (entry == null || !entry.hasArrayElements() || entry.getArraySize() < 2) {
+                    continue;
+                }
+                Object callable = entry.getArrayElement(0);
+                int every = entry.getArrayElement(1).asInt();
+                handlers.computeIfAbsent(event, key -> new ArrayList<>())
+                        .add(new Handler(callable, every));
+            }
         }
     }
 
@@ -182,7 +195,11 @@ public final class NamespaceRuntime implements AutoCloseable {
     }
 
     private void invokeEvent(Object callable, String event, EventData data) {
-        invoke(() -> host.invoke(callable, ctx, data), event);
+        if (EventNames.isLifecycle(event)) {
+            invoke(() -> host.invoke(callable, ctx), event);
+        } else {
+            invoke(() -> host.invoke(callable, ctx, data), event);
+        }
     }
 
     private void invokePlain(Object callable, String label) {

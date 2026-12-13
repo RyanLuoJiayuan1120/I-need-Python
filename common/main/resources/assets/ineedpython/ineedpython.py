@@ -10,15 +10,19 @@ __all__ = [
     "on_block_break", "on_block_place", "on_entity_death", "on_advancement_grant",
 ]
 
-_registry = __INEEDPYTHON_REGISTRY__
-_namespace = __INEEDPYTHON_NAMESPACE__
+_handlers = {}
 
 
 def _register(event, fn, every=0):
     if not callable(fn):
         raise TypeError("@%s expects a callable, got %r" % (event, fn))
-    _registry.register(event, fn, int(every))
+    _handlers.setdefault(event, []).append((fn, int(every)))
     return fn
+
+
+def get_handlers(event):
+    """Called by the Java runtime after all scripts of a namespace are loaded."""
+    return list(_handlers.get(event, ()))
 
 
 def _simple(event):

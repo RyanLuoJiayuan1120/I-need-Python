@@ -15,7 +15,7 @@ class RuntimeModuleResourceTest {
             assertNotNull(in, "ineedpython.py should be bundled in the mod resources");
             String source = new String(in.readAllBytes(), StandardCharsets.UTF_8);
             assertTrue(source.contains("def on_tick"));
-            assertTrue(source.contains("__INEEDPYTHON_REGISTRY__"));
+            assertTrue(source.contains("def get_handlers"));
         }
     }
 }
