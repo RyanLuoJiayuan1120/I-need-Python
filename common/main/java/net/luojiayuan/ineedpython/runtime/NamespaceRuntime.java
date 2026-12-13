@@ -177,7 +177,7 @@ public final class NamespaceRuntime implements AutoCloseable {
         }
         for (ScheduledTask task : List.copyOf(scheduledTasks)) {
             if (task.tickDue()) {
-                invokePlain(task.callable(), "scheduled task");
+                invokePlain(task.task(), "scheduled task");
                 if (!task.periodic()) {
                     scheduledTasks.remove(task);
                 }
@@ -202,8 +202,8 @@ public final class NamespaceRuntime implements AutoCloseable {
         }
     }
 
-    private void invokePlain(Object callable, String label) {
-        invoke(() -> host.invoke(callable), label);
+    private void invokePlain(Runnable task, String label) {
+        invoke(task::run, label);
     }
 
     private void invoke(Runnable action, String label) {
@@ -229,25 +229,25 @@ public final class NamespaceRuntime implements AutoCloseable {
         }
     }
 
-    public void scheduleAfter(int ticks, Object callable) {
+    public void scheduleAfter(int ticks, Runnable task) {
         if (!closed) {
-            scheduledTasks.add(ScheduledTask.after(ticks, callable));
+            scheduledTasks.add(ScheduledTask.after(ticks, task));
         }
     }
 
-    public void scheduleEvery(int ticks, Object callable) {
+    public void scheduleEvery(int ticks, Runnable task) {
         if (!closed) {
-            scheduledTasks.add(ScheduledTask.every(ticks, callable));
+            scheduledTasks.add(ScheduledTask.every(ticks, task));
         }
     }
 
-    public void runAsync(Object callable) {
+    public void runAsync(Runnable task) {
         if (closed) {
             return;
         }
         asyncExecutor.execute(() -> {
             try {
-                host.invoke(callable);
+                task.run();
             } catch (Throwable t) {
                 logger.error("[{}] async task failed: {}", namespace, t.toString());
             }

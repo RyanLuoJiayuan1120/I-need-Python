@@ -12,17 +12,17 @@ public final class SchedulerApi {
     }
 
     /** Runs the callback once after {@code ticks} game ticks (server thread). */
-    public void after(int ticks, Object callable) {
-        owner.scheduleAfter(ticks, callable);
+    public void after(int ticks, Runnable task) {
+        owner.scheduleAfter(ticks, task);
     }
 
     /** Runs the callback every {@code ticks} game ticks (server thread). */
-    public void every(int ticks, Object callable) {
-        owner.scheduleEvery(ticks, callable);
+    public void every(int ticks, Runnable task) {
+        owner.scheduleEvery(ticks, task);
     }
 
     /** Runs the callback on a background worker thread; never touches the world from there. */
-    public void runAsync(Object callable) {
-        owner.runAsync(callable);
+    public void runAsync(Runnable task) {
+        owner.runAsync(task);
     }
 }

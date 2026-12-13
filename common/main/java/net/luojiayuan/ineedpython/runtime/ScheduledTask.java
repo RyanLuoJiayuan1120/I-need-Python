@@ -3,27 +3,27 @@ package net.luojiayuan.ineedpython.runtime;
 /** Tick-driven delayed or repeating task created through {@code ctx.scheduler}. */
 public final class ScheduledTask {
 
-    private final Object callable;
+    private final Runnable task;
     private final int interval;
     private int remaining;
 
-    private ScheduledTask(Object callable, int delay, int interval) {
-        this.callable = callable;
+    private ScheduledTask(Runnable task, int delay, int interval) {
+        this.task = task;
         this.interval = interval;
         this.remaining = delay;
     }
 
-    public static ScheduledTask after(int ticks, Object callable) {
-        return new ScheduledTask(callable, Math.max(0, ticks), 0);
+    public static ScheduledTask after(int ticks, Runnable task) {
+        return new ScheduledTask(task, Math.max(0, ticks), 0);
     }
 
-    public static ScheduledTask every(int ticks, Object callable) {
+    public static ScheduledTask every(int ticks, Runnable task) {
         int period = Math.max(1, ticks);
-        return new ScheduledTask(callable, period, period);
+        return new ScheduledTask(task, period, period);
     }
 
-    public Object callable() {
-        return callable;
+    public Runnable task() {
+        return task;
     }
 
     public boolean periodic() {
