@@ -88,12 +88,38 @@ def hello(ctx, args):
 |---|---|
 | `ctx.namespace` | 当前数据包命名空间 |
 | `ctx.logger.info/warn/error/debug(msg, ...)` | SLF4J 日志（占位符用 `{}`） |
-| `ctx.commands.run(cmd)` | 以服务器控制台身份执行，返回 `CommandResult{success, result, error}` |
-| `ctx.commands.runAs(playerName, cmd)` | 以在线玩家身份执行 |
+| `ctx.commands.run(cmd)` | 以服务器控制台身份执行；返回 `CommandResult{success, result, error, messages, output}`，命令反馈照常输出到控制台 |
+| `ctx.commands.runAs(playerName, cmd)` | 以在线玩家身份执行；反馈照常发给玩家，同时可从返回值读取 |
+| `ctx.commands.runSilent(cmd)` | 同 `run`，但捕获命令反馈且不输出到控制台 |
+| `ctx.commands.runAsSilent(playerName, cmd)` | 同 `runAs`，但不主动输出反馈（见下方说明） |
 | `ctx.scheduler.after(ticks, fn)` / `ctx.scheduler.every(ticks, fn)` | 主线程定时任务（`fn` 无参） |
 | `ctx.scheduler.runAsync(fn)` | 后台线程执行（不要在其中操作世界） |
 | `ctx.files.read(path)` / `ctx.files.exists(path)` | 读数据包内文件（只读） |
 | `ctx.files.readState(path)` / `ctx.files.writeState(path, text)` | 读写 `state/` 持久化目录 |
+
+### 获取命令返回内容
+
+`CommandResult` 除了 `success` / `result` / `error` 之外，还提供：
+
+- `messages`：本次命令执行期间的反馈消息列表（`List[str]`，按产生顺序；成功 / 失败 / 系统消息都会被捕获）；
+- `output`：`messages` 用换行符拼接成的字符串，便于直接写日志或做文本处理。
+
+```python
+@on_load
+def init(ctx):
+    result = ctx.commands.run("seed")
+    ctx.logger.info("seed => {} (lines={})", result.output, len(result.messages))
+
+@command("gametime")
+def gametime(ctx, args):
+    # 静默执行：不打印到控制台，只在脚本里使用结果
+    result = ctx.commands.runSilent("time query gametime")
+    ctx.logger.info("gametime => {}", result.output)
+```
+
+说明：`run` / `runAs` 保持原有行为（控制台 / 玩家照常看到命令反馈），只是额外把反馈放进返回值；`runSilent` 对控制台命令的反馈可完整捕获且不输出。`runAs` / `runAsSilent` 下，少数直接把消息发给玩家的命令（不经 `CommandSource` 反馈通道）可能只出现在玩家聊天栏，不会进入 `messages`（也无法被静默）。
+
+命令因语法或参数错误直接抛出异常时，`success=false`、`error` 给出原因（例如 `CommandSyntaxException: ...`），此时 `messages` 可能为空。
 
 文件布局：脚本与 `Lib/` 会物化到 `<gamedir>/jython-datapack/<命名空间>/script/`；可写状态在 `.../state/`，`/reload` 不会清除。
 

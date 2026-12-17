@@ -88,12 +88,38 @@ def hello(ctx, args):
 |---|---|
 | `ctx.namespace` | The current data pack namespace |
 | `ctx.logger.info/warn/error/debug(msg, ...)` | SLF4J logging (use `{}` as the placeholder) |
-| `ctx.commands.run(cmd)` | Executes as the server console, returns `CommandResult{success, result, error}` |
-| `ctx.commands.runAs(playerName, cmd)` | Executes as an online player |
+| `ctx.commands.run(cmd)` | Executes as the server console; returns `CommandResult{success, result, error, messages, output}` and still prints feedback to the console |
+| `ctx.commands.runAs(playerName, cmd)` | Executes as an online player; feedback still goes to the player and is captured in the result |
+| `ctx.commands.runSilent(cmd)` | Like `run`, but captures the feedback without printing it to the console |
+| `ctx.commands.runAsSilent(playerName, cmd)` | Like `runAs`, but suppresses source feedback (see the note below) |
 | `ctx.scheduler.after(ticks, fn)` / `ctx.scheduler.every(ticks, fn)` | Main-thread scheduled tasks (`fn` takes no arguments) |
 | `ctx.scheduler.runAsync(fn)` | Runs on a background thread (do not touch the world there) |
 | `ctx.files.read(path)` / `ctx.files.exists(path)` | Read files inside the data pack (read-only) |
 | `ctx.files.readState(path)` / `ctx.files.writeState(path, text)` | Read/write the `state/` persistence directory |
+
+### Reading command output
+
+Besides `success` / `result` / `error`, `CommandResult` exposes:
+
+- `messages`: the feedback messages emitted while the command ran (`List[str]`, in order; success, failure and system messages are all captured);
+- `output`: `messages` joined with newlines, handy for logging or text processing.
+
+```python
+@on_load
+def init(ctx):
+    result = ctx.commands.run("seed")
+    ctx.logger.info("seed => {} (lines={})", result.output, len(result.messages))
+
+@command("gametime")
+def gametime(ctx, args):
+    # silent: do not print to the console, only use the result in script
+    result = ctx.commands.runSilent("time query gametime")
+    ctx.logger.info("gametime => {}", result.output)
+```
+
+Note: `run` / `runAs` keep their original behaviour (console / player still see the feedback); they simply also return it. `runSilent` captures console feedback in full and prints nothing. For `runAs` / `runAsSilent`, a few commands that message the player directly (bypassing the `CommandSource` channel) may still appear only in the player's chat and therefore may be missing from `messages` (and cannot be silenced).
+
+When a command throws before producing feedback (syntax / argument errors), `success=false`, `error` carries the reason (e.g. `CommandSyntaxException: ...`) and `messages` may be empty.
 
 File layout: scripts and `Lib/` are materialized to `<gamedir>/jython-datapack/<namespace>/script/`; writable state lives in `.../state/` and is not cleared by `/reload`.
 
